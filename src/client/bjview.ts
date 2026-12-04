@@ -27,7 +27,7 @@ export function bjBetPos(sc: Scene, seat: number): P {
 }
 
 export function dealerPos(i: number, n: number): P {
-  const step = n > 1 ? Math.min(24, 96 / (n - 1)) : 0;
+  const step = n > 1 ? Math.min(24, 48 / (n - 1)) : 0; // narrow enough to clear the top seats
   return { x: 97 + (i - (n - 1) / 2) * step, y: 96 };
 }
 
