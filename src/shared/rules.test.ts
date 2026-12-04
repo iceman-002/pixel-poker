@@ -1,3 +1,4 @@
+import { startBJ, applyBJ, bjView, total as bjTotal } from './blackjack.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseCards } from './cards.js';
@@ -155,4 +156,23 @@ test('floor: agreed counter locks in, boss re-splits the rest, others respond ag
   f = fact(f, [0, { type: 'accept' }], [1, { type: 'accept' }]);
   assert.ok(f.done);
   assert.deepEqual(f.seats.map((p) => p!.stack), [21000, 21000, 26000, 5000]);
+});
+
+test('blackjack: naturals pay 3:2, hole card hidden, split and double settle', () => {
+  const r = { ...DEFAULT_RULES, variant: 'blackjack' as const, bb: 10 };
+  const seats = [{ id: 'a', name: 'A', stack: 1000 }, { id: 'b', name: 'B', stack: 1000 }];
+  // deal order: a, b, dealer, a, b, dealer
+  let g = startBJ(r, seats, 0, { deck: parseCards('As 8h 9c Kd 8d 7s 3c Ts Td 5h') });
+  g = applyBJ(g, 0, { type: 'bet', amount: 100 });
+  g = applyBJ(g, 1, { type: 'bet', amount: 100 });
+  assert.equal(bjView(g).dealer[1], -1);
+  assert.equal(g.toAct, 1); // A has blackjack, B acts
+  g = applyBJ(g, 1, { type: 'split' }); // 8+3, 8+T
+  g = applyBJ(g, 1, { type: 'double' }); // 11 + T = 21
+  g = applyBJ(g, 1, { type: 'stand' }); // 18
+  assert.ok(g.done); // dealer 16 draws 5 = 21
+  assert.equal(g.seats[0]!.stack, 1150);
+  assert.deepEqual(g.results.map((x) => x.result), ['blackjack', 'push', 'lose']);
+  assert.equal(g.seats[1]!.stack, 900);
+  assert.equal(bjTotal(parseCards('As Ah 9c')).n, 21);
 });

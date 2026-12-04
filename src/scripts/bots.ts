@@ -5,6 +5,9 @@ import { startServer } from '../server/app.js';
 import { cardStr } from '../shared/cards.js';
 import type { Action, Ev } from '../shared/engine.js';
 import type { FEv } from '../shared/floor.js';
+import type { BJEv } from '../shared/blackjack.js';
+import { botBJ } from '../shared/botai.js';
+import type { BJ } from '../shared/blackjack.js';
 import { floorKey, floorMove } from './floorbot.js';
 import type { C2S, RoomView, S2C } from '../shared/protocol.js';
 import { PRESETS, type Rules, type Variant } from '../shared/rules.js';
@@ -50,18 +53,29 @@ class Bot {
 
   send(m: C2S) { if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
 
-  onState(s: RoomView, ev: (Ev | FEv)[]) {
+  onState(s: RoomView, ev: (Ev | FEv | BJEv)[]) {
     this.s = s;
     [...(s.hand?.seats ?? []), ...(s.floor?.seats ?? [])].forEach((p, i, arr) => {
       if (s.floor && arr.length > 8) i -= (s.hand?.seats.length ?? 0);
       if (!s.spectating && p && i !== s.seat && !p.shown && p.hole.some((c) => c !== -1)) fail(`${this.name} saw seat ${i} hole cards`);
     });
-    if (this === bots[0]) observe(s, ev);
+    if (s.bj && !s.bj.done && (s.bj.dealer[1] ?? -1) !== -1) fail(`${this.name} saw the dealer hole card`);
+    if (this === bots[0]) { if (s.bj) observeBJ(s); else observe(s, ev as (Ev | FEv)[]); }
     if (s.canRebuy && this.rebuyHand !== s.handNo) { this.rebuyHand = s.handNo; this.send({ t: 'rebuy' }); }
     this.play(s);
   }
 
   play(s: RoomView) {
+    if (s.bj) {
+      if (!s.bjlegal || s.bj.toAct !== s.seat) return;
+      const k = `${s.handNo}|${s.bj.phase}|${JSON.stringify(s.bj.seats[s.seat]?.hands)}`;
+      if (k === this.lastKey) return;
+      this.lastKey = k;
+      // The view has every field the bot policy reads.
+      const a = botBJ(s.bj as unknown as BJ, s.seat)!;
+      setTimeout(() => this.send({ t: 'act', action: a }), 2);
+      return;
+    }
     if (s.floor) {
       const a = floorMove(s);
       if (!a) return;
@@ -135,6 +149,16 @@ function observe(s: RoomView, ev: (Ev | FEv)[]) {
     if (doneHands === 1) void reconnectTest();
     if (doneHands >= HANDS) finish();
   }
+}
+
+function observeBJ(s: RoomView) {
+  const b = s.bj!;
+  if (!b.done || loggedHand === s.handNo) return;
+  loggedHand = s.handNo;
+  console.log(`Round #${s.handNo}: ${s.log[0]}`);
+  doneHands++;
+  if (doneHands === 1) void reconnectTest();
+  if (doneHands >= HANDS) finish();
 }
 
 async function reconnectTest() {

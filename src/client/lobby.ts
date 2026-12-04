@@ -61,7 +61,7 @@ export function renderHome(el: HTMLElement, net: Net, room: string, settings: ()
   if (ios && !standalone) el.querySelector('#a2hs')!.innerHTML = 'INSTALL: TAP <b>SHARE</b> THEN <b>ADD TO HOME SCREEN</b>';
 }
 
-const VNAMES: Record<string, string> = { floor: 'FLOOR DEAL', holdem: "HOLD'EM", omaha: 'OMAHA', draw: '5-DRAW', short: 'SHORT DECK' };
+const VNAMES: Record<string, string> = { blackjack: 'BLACKJACK', floor: 'FLOOR DEAL', holdem: "HOLD'EM", omaha: 'OMAHA', draw: '5-DRAW', short: 'SHORT DECK' };
 /** OPEN TABLES list on the home screen. */
 export function showRooms(el: HTMLElement, rooms: RoomSummary[], join: (code: string) => void) {
   const box = el.querySelector<HTMLElement>('#tables');
@@ -76,20 +76,21 @@ export function showRooms(el: HTMLElement, rooms: RoomSummary[], join: (code: st
 }
 
 type Field = { k: keyof Rules; l: string; o?: [string, string][]; n?: boolean; b?: boolean; show?: (r: Rules) => boolean };
-const poker = (r: Rules) => r.variant !== 'floor';
+const poker = (r: Rules) => r.variant !== 'floor' && r.variant !== 'blackjack';
+const chips = (r: Rules) => r.variant !== 'floor';
 const FIELDS: Field[] = [
-  { k: 'variant', l: 'GAME', o: [['floor', 'FLOOR DEAL'], ['holdem', "HOLD'EM"], ['omaha', 'OMAHA'], ['draw', '5-CARD DRAW'], ['short', 'SHORT DECK']] },
+  { k: 'variant', l: 'GAME', o: [['floor', 'FLOOR DEAL'], ['blackjack', 'BLACKJACK'], ['holdem', "HOLD'EM"], ['omaha', 'OMAHA'], ['draw', '5-CARD DRAW'], ['short', 'SHORT DECK']] },
   { k: 'betting', l: 'LIMIT', o: [['nl', 'NO-LIMIT'], ['pl', 'POT-LIMIT'], ['fl', 'FIXED']], show: poker },
   { k: 'stack', l: 'STACK', n: true },
   { k: 'goal', l: 'WIN AT (0 = LAST ONE LEFT)', n: true, show: (r) => !poker(r) },
   { k: 'sb', l: 'SMALL BLIND', n: true, show: poker },
-  { k: 'bb', l: 'BIG BLIND', n: true, show: poker },
+  { k: 'bb', l: 'BIG BLIND', n: true, show: chips },
   { k: 'ante', l: 'ANTE', n: true, show: poker },
   { k: 'straddle', l: 'STRADDLE', b: true, show: poker },
   { k: 'blindMode', l: 'BLINDS', o: [['static', 'STATIC'], ['hands', 'RISE BY HANDS'], ['minutes', 'RISE BY MINS']], show: poker },
   { k: 'blindEvery', l: 'RISE EVERY', n: true, show: (r) => poker(r) && r.blindMode !== 'static' },
-  { k: 'rebuys', l: 'REBUYS', b: true, show: poker },
-  { k: 'maxRebuys', l: 'MAX REBUYS', n: true, show: (r) => poker(r) && r.rebuys },
+  { k: 'rebuys', l: 'REBUYS', b: true, show: chips },
+  { k: 'maxRebuys', l: 'MAX REBUYS', n: true, show: (r) => chips(r) && r.rebuys },
   { k: 'runItTwice', l: 'RUN IT TWICE', b: true, show: poker },
   { k: 'bombEvery', l: 'BOMB POT EVERY', n: true, show: poker },
   { k: 'wild', l: 'WILD CARDS', o: [['none', 'NONE'], ['jokers', 'JOKERS'], ['deuces', 'DEUCES']], show: poker },
@@ -198,17 +199,19 @@ export class Lobby {
       }
       this.el.querySelector<HTMLElement>(`[data-row="${f.k}"]`)!.hidden = !!f.show && !f.show(s.rules);
     }
-    this.el.querySelector('[data-row="stack"] span')!.textContent = poker(s.rules) ? 'STACK' : 'STARTING MONEY';
+    this.el.querySelector('[data-row="bb"] span')!.textContent = s.rules.variant === 'blackjack' ? 'MINIMUM BET' : 'BIG BLIND';
+    this.el.querySelector('[data-row="stack"] span')!.textContent = s.rules.variant !== 'floor' ? 'STACK' : 'STARTING MONEY';
     this.el.querySelector('[data-row="blindEvery"] span')!.textContent = s.rules.blindMode === 'minutes' ? 'RISE EVERY (MIN)' : 'RISE EVERY (HANDS)';
     const seated = s.seats.filter(Boolean).length;
     this.el.querySelector<HTMLElement>('#addbot')!.hidden = !host || seated >= 8;
     const startBtn = this.el.querySelector<HTMLButtonElement>('#start')!;
     startBtn.hidden = !host;
-    startBtn.disabled = seated < 2;
+    const need = s.rules.variant === 'blackjack' ? 1 : 2;
+    startBtn.disabled = seated < need;
     const ready = this.el.querySelector<HTMLButtonElement>('#ready')!;
     ready.hidden = s.seat < 0;
     ready.textContent = this.meSeat()?.ready ? 'NOT READY' : 'READY';
     const win = s.winner ? `${s.winner.toUpperCase()} WON THE LAST GAME! ` : '';
-    this.el.querySelector('#lmsg')!.textContent = win + (s.seat < 0 ? 'TAP A SEAT TO SIT' : seated < 2 ? 'WAITING FOR PLAYERS...' : host ? 'START WHEN READY' : 'WAITING FOR HOST...');
+    this.el.querySelector('#lmsg')!.textContent = win + (s.seat < 0 ? 'TAP A SEAT TO SIT' : seated < need ? 'WAITING FOR PLAYERS...' : host ? 'START WHEN READY' : 'WAITING FOR HOST...');
   }
 }

@@ -1,6 +1,8 @@
 // Turns server events into animations, then snaps the scene to the authoritative state.
 import type { Ev } from '../shared/engine.js';
 import type { FEv } from '../shared/floor.js';
+import type { BJEv } from '../shared/blackjack.js';
+import { bjEvent } from './bjanim';
 import { floorEvent } from './flooranim';
 import type { RoomView } from '../shared/protocol.js';
 import { VARIANTS } from '../shared/rules.js';
@@ -8,7 +10,7 @@ import { Scene, POT, DECK, newCard, fmt, type P } from './scene';
 import { E } from './fx';
 import { sfx } from './audio';
 
-type Item = { s: RoomView; ev: (Ev | FEv)[]; at: number };
+type Item = { s: RoomView; ev: (Ev | FEv | BJEv)[]; at: number };
 type ActEv = Extract<Ev, { t: 'act' }>;
 type ShowEv = Extract<Ev, { t: 'showdown' }>;
 type StreetEv = Extract<Ev, { t: 'street' }>;
@@ -20,7 +22,7 @@ export class Animator {
   private lastLevel = '';
   constructor(public sc: Scene, private onSynced: (s: RoomView) => void) {}
 
-  push(s: RoomView, ev: (Ev | FEv)[]) {
+  push(s: RoomView, ev: (Ev | FEv | BJEv)[]) {
     this.q.push({ s, ev, at: performance.now() });
     if (!this.busy) void this.run();
   }
@@ -44,8 +46,9 @@ export class Animator {
 
   private async play({ s, ev }: Item) {
     this.sc.me = this.sc.bottom(s);
+    if (!!s.bj !== this.sc.isBJ) { this.sc.isBJ = !!s.bj; this.sc.rebuildTable(); }
     // Hide the stale turn ring while streets / showdown animate.
-    if (this.sc.s?.hand && ev.some((e) => ['street', 'showdown', 'deal', 'fdeal', 'fpay', 'fduel', 'fboss'].includes(e.t))) this.sc.s.hand.toAct = -1;
+    if (this.sc.s?.hand && ev.some((e) => ['street', 'showdown', 'deal', 'fdeal', 'fpay', 'fduel', 'fboss', 'bjdeal', 'bjreveal'].includes(e.t))) this.sc.s.hand.toAct = -1;
     if (ev.some((e) => e.t === 'deal' || e.t === 'fdeal')) { this.sc.resetHand(); this.sc.dim.v = 0; this.sc.pot.set(0, true); }
     let bomb = false;
     for (const e of ev) {
@@ -70,7 +73,11 @@ export class Animator {
         case 'street': await this.settle(); await this.street(s, e); break;
         case 'twice': this.banner('RUN IT TWICE!', 14); await this.wait(0.8); break;
         case 'showdown': await this.settle(); await this.showdown(s, e); break;
-        default: await this.settle(); await floorEvent(this, s, e); break;
+        default:
+          await this.settle();
+          if (e.t.startsWith('bj')) await bjEvent(this, s, e as BJEv);
+          else await floorEvent(this, s, e as FEv);
+          break;
       }
     }
     await this.settle();

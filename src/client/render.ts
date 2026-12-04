@@ -2,6 +2,7 @@
 import { PAL } from './palette';
 import { drawText, textWidth } from './font';
 import { cardFace, cardBack, avatar, drawChips, drawTowers, towersWidth, LAMP, DEALER, CROWN } from './sprites';
+import { drawBJTable, drawBJOverlay } from './bjview';
 import { settings } from './settings';
 import { FELTS } from './table';
 import { Scene, W, H, CENTER, POT, DECK, fmt, towerPos, type CardObj, type P, type Bubble } from './scene';
@@ -11,7 +12,7 @@ function label(ctx: CanvasRenderingContext2D, str: string, x: number, y: number,
   drawText(ctx, str, Math.max(w / 2 + 1, Math.min(W - w / 2 - 1, x)), y, c, 'c', 1, 0);
 }
 
-function drawCard(sc: Scene, ctx: CanvasRenderingContext2D, o: CardObj) {
+export function drawCard(sc: Scene, ctx: CanvasRenderingContext2D, o: CardObj) {
   if (o.a <= 0.01) return;
   const face = o.face && o.c >= 0, mini = !face && o.s < 0.8;
   const img = face ? cardFace(o.c, settings.fourColor, sc.s?.rules.wild === 'deuces', settings.cardFace) : cardBack(o.b, mini);
@@ -122,14 +123,15 @@ export function drawScene(sc: Scene, ctx: CanvasRenderingContext2D) {
   ctx.drawImage(LAMP, 91, 0);
   const s = sc.s;
   if (!s) { ctx.restore(); return; }
-  if (s.hand) { const bk = cardBack(0, true); ctx.drawImage(bk, DECK.x - 4, DECK.y - 5); ctx.drawImage(bk, DECK.x - 5, DECK.y - 7); }
+  if (s.bj) drawBJTable(sc, ctx);
+  if (s.hand && !s.bj) { const bk = cardBack(0, true); ctx.drawImage(bk, DECK.x - 4, DECK.y - 5); ctx.drawImage(bk, DECK.x - 5, DECK.y - 7); }
   if (sc.pot.n > 0) {
     drawTowers(ctx, POT.x - 7, POT.y + 6, sc.pot.n, 4, 12);
     drawText(ctx, (s.floor ? 'FLOOR ' : 'POT ') + fmt(sc.pot.n), 97, 113, 10, 'c', 1, 0);
   }
   if (s.floor && s.rules.goal) drawText(ctx, 'FIRST TO ' + fmt(s.rules.goal) + ' WINS', 97, 236, FELTS[settings.felt]?.c[1] ?? 17, 'c');
   sc.fx.forEach((f, i) => {
-    if (f.bet.n <= 0 || !s.seats[i]) return;
+    if (s.bj || f.bet.n <= 0 || !s.seats[i]) return;
     const b = sc.betPos(i);
     drawChips(ctx, b.x, b.y + f.bounce, f.bet.n);
     drawText(ctx, fmt(f.bet.n), b.x + 5, b.y - 3, 7, 'l', 1, 0);
@@ -140,6 +142,11 @@ export function drawScene(sc: Scene, ctx: CanvasRenderingContext2D) {
   sc.boards.flat().forEach((o) => drawCard(sc, ctx, o));
   if (sc.me >= 0) sc.hole[sc.me].forEach((o) => drawCard(sc, ctx, o));
   sc.loose.forEach((o) => drawCard(sc, ctx, o));
+  if (s.bj) {
+    sc.bj.dealer.forEach((o) => drawCard(sc, ctx, o));
+    sc.bj.hands.flat(2).forEach((o) => drawCard(sc, ctx, o));
+    drawBJOverlay(sc, ctx);
+  }
   for (const fl of sc.flyers) { const p = sc.flyerPos(fl); drawChips(ctx, p.x, p.y, fl.amt, 4); }
   sc.px.draw(ctx);
   if (sc.dim.v > 0.01) {
@@ -152,11 +159,11 @@ export function drawScene(sc: Scene, ctx: CanvasRenderingContext2D) {
   }
   sc.fx.forEach((f, i) => { if (f.bubble && s.seats[i]) drawBubble(ctx, sc.seatPos(i), f.bubble); });
   if (sc.banner) {
-    const b = sc.banner;
+    const b = sc.banner, by = s.bj ? 178 : CENTER.y - 52;
     ctx.globalAlpha = Math.min(1, b.life / 0.3);
     ctx.fillStyle = PAL[0];
-    ctx.fillRect(0, CENTER.y - 52, W, 16 * b.s);
-    drawText(ctx, b.text, 97, CENTER.y - 49, b.c, 'c', Math.min(2, (2 * W - 8) / (textWidth(b.text) * 2)) * b.s, 2);
+    ctx.fillRect(0, by, W, 16 * b.s);
+    drawText(ctx, b.text, 97, by + 3, b.c, 'c', Math.min(2, (2 * W - 8) / (textWidth(b.text) * 2)) * b.s, 2);
     ctx.globalAlpha = 1;
   }
   ctx.restore();

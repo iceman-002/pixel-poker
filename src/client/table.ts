@@ -82,7 +82,7 @@ export function applyCarpetCss(i: number) {
   root.setProperty('--carpet-size', `calc(var(--u) * ${t.width})`);
 }
 
-export function buildTable(W: number, H: number, carpet = 0, felt = 0): HTMLCanvasElement {
+export function buildTable(W: number, H: number, carpet = 0, felt = 0, title = true): HTMLCanvasElement {
   const c = mkCanvas(W, H);
   const x = c.getContext('2d')!;
   const img = x.createImageData(W, H);
@@ -105,7 +105,7 @@ export function buildTable(W: number, H: number, carpet = 0, felt = 0): HTMLCanv
   }
   x.putImageData(img, 0, 0);
   x.globalAlpha = 0.5;
-  x.drawImage(textSprite('PIXEL POKER', FHI), Math.round(cx - 21), 224);
+  if (title) x.drawImage(textSprite('PIXEL POKER', FHI), Math.round(cx - 21), 224);
   x.globalAlpha = 1;
   return c;
 }

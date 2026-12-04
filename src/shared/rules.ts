@@ -1,6 +1,6 @@
 import type { Wild } from './eval.js';
 
-export type Variant = 'floor' | 'holdem' | 'omaha' | 'draw' | 'short';
+export type Variant = 'floor' | 'blackjack' | 'holdem' | 'omaha' | 'draw' | 'short';
 export type Betting = 'nl' | 'pl' | 'fl';
 export type BlindMode = 'static' | 'hands' | 'minutes';
 
@@ -20,7 +20,7 @@ export interface Rules {
   bombEvery: number; // 0 = off
   wild: Wild;
   timer: number; // 0 = off, else seconds
-  goal: number; // Floor Deal: first to reach this wins (0 = no target)
+  goal: number; // Floor Deal and Blackjack: first to reach this wins (0 = no target)
   listed: boolean; // shown in the public OPEN TABLES list
 }
 
@@ -35,6 +35,7 @@ const BOARD_STREETS = [B(0), B(3), B(1, true), B(1, true)];
 
 export const VARIANTS: Record<Variant, VariantDef> = {
   floor: { name: 'Floor Deal', hole: 4, minRank: 11, omaha: false, board: false, streets: [] },
+  blackjack: { name: 'Blackjack', hole: 2, minRank: 2, omaha: false, board: false, streets: [] },
   holdem: { name: "Texas Hold'em", hole: 2, minRank: 2, omaha: false, board: true, streets: BOARD_STREETS },
   omaha: { name: 'Omaha', hole: 4, minRank: 2, omaha: true, board: true, streets: BOARD_STREETS },
   short: { name: 'Short Deck', hole: 2, minRank: 6, omaha: false, board: true, streets: BOARD_STREETS },
@@ -50,6 +51,7 @@ export const DEFAULT_RULES: Rules = {
 const POKER: Rules = { ...DEFAULT_RULES, variant: 'holdem', stack: 1000, rebuys: true, goal: 0 };
 export const PRESETS: Record<string, Rules> = {
   'Floor Deal': { ...DEFAULT_RULES },
+  Blackjack: { ...POKER, variant: 'blackjack', stack: 1000, bb: 20, sb: 10 },
   Casual: { ...POKER },
   Turbo: { ...POKER, stack: 500, sb: 10, bb: 20, blindMode: 'hands', blindEvery: 5, rebuys: false, timer: 15 },
   Chaos: {
@@ -59,7 +61,7 @@ export const PRESETS: Record<string, Rules> = {
 };
 
 export const OPTIONS = {
-  variant: ['floor', 'holdem', 'omaha', 'draw', 'short'] as Variant[],
+  variant: ['floor', 'blackjack', 'holdem', 'omaha', 'draw', 'short'] as Variant[],
   betting: ['nl', 'pl', 'fl'] as Betting[],
   blindMode: ['static', 'hands', 'minutes'] as BlindMode[],
   wild: ['none', 'jokers', 'deuces'] as Wild[],

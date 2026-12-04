@@ -15,6 +15,7 @@ export class Controls {
   private s: RoomView | null = null;
   private v = 0;
   private cfg: SheetCfg | null = null;
+  private lastBet = 0;
   private key = '';
   private $ = <T extends HTMLElement>(sel: string) => this.root.querySelector(sel) as T;
 
@@ -188,6 +189,29 @@ export class Controls {
     }
   }
 
+  private bjBtns(s: RoomView): Btn[] {
+    const L = s.bjlegal!;
+    if (L.phase === 'play') {
+      return [
+        { label: 'HIT', cls: 'gold', on: () => this.act({ type: 'hit' }) },
+        { label: 'STAND', cls: 'red', on: () => this.act({ type: 'stand' }) },
+        { label: 'DOUBLE', hidden: !L.double, on: () => this.act({ type: 'double' }) },
+        { label: 'SPLIT', hidden: !L.split, on: () => this.act({ type: 'split' }) },
+      ];
+    }
+    const clamp = (v: number) => Math.max(L.min, Math.min(L.max, v));
+    const bet = (v: number) => { this.lastBet = v; this.act({ type: 'bet', amount: v }); };
+    return [
+      { label: 'SIT OUT', cls: 'red', on: () => this.act({ type: 'sitout' }) },
+      { label: `AGAIN ${fmt(clamp(this.lastBet))}`, hidden: !this.lastBet, on: () => bet(clamp(this.lastBet)) },
+      { label: 'BET', cls: 'gold', on: () => this.sheet({
+        title: 'YOUR BET', min: L.min, max: L.max, step: s.rules.bb >= 10 ? 10 : 1, start: clamp(this.lastBet || L.min),
+        quick: [['MIN', L.min], ['x5', clamp(L.min * 5)], ['HALF', clamp(Math.floor(L.max / 2))], ['ALL IN', L.max]],
+        label: (v) => (v === L.max ? `${fmt(v)} ALL IN` : fmt(v)), note: (v) => `BLACKJACK WINS ${fmt(Math.floor(v * 1.5))}`, confirm: bet,
+      }) },
+    ];
+  }
+
   /** Tap on another player: give them chips from your own stack. */
   openGive(seat: number) {
     const s = this.s;
@@ -210,6 +234,14 @@ export class Controls {
     if (s.seat < 0) return `WATCHING · TAP A PLAYER ${s.seats.some((x) => !x) ? '<button class="btn sm gold" data-a="sit">SIT IN</button>' : ''}`;
     if (s.canRebuy) return `BUSTED <button class="btn sm gold" data-a="rebuy">REBUY ${fmt(s.rules.stack)}</button>`;
     const who = (i: number) => s.seats[i]?.name ?? '';
+    const b = s.bj;
+    if (b && !b.done) {
+      const me = b.seats[s.seat];
+      if (mine && s.bjlegal) return s.bjlegal.phase === 'bet' ? 'PLACE YOUR BET' : `${me && me.hands.length > 1 ? `HAND ${s.bjlegal.hand + 1}: ` : 'YOU HAVE '}${s.bjlegal.total}`;
+      if (!me) return 'NEXT ROUND...';
+      if (me.out) return 'SITTING THIS ONE OUT';
+      return b.toAct >= 0 ? `${who(b.toAct)} ${b.phase === 'bet' ? 'IS BETTING' : 'IS PLAYING'}` : '';
+    }
     if (f && !f.done) {
       if (mine && L) {
         if (L.phase === 'stake') return f.high ? `BEAT ${fmt(f.high)} TO BE BOSS` : 'OPEN THE FLOOR';
@@ -236,14 +268,14 @@ export class Controls {
     this.s = s;
     if (!s) return;
     const h = s.hand;
-    const mine = !!(h && !h.done && h.toAct === s.seat && (s.floor ? s.flegal : s.legal));
+    const mine = !!(h && !h.done && h.toAct === s.seat && (s.floor ? s.flegal : s.bj ? s.bjlegal : s.legal));
     if (!mine) { this.bar(null); this.sheet(null); }
     else {
-      const k = JSON.stringify([s.handNo, s.floor?.phase, s.flegal, s.legal, this.sc.selected.size]);
-      if (k !== this.key) { this.bar(s.floor ? this.floorBtns(s) : this.pokerBtns(s)); this.key = k; }
+      const k = JSON.stringify([s.handNo, s.floor?.phase, s.flegal, s.legal, s.bjlegal, s.bj?.seats[s.seat]?.hands, this.sc.selected.size]);
+      if (k !== this.key) { this.bar(s.floor ? this.floorBtns(s) : s.bj ? this.bjBtns(s) : this.pokerBtns(s)); this.key = k; }
     }
     const info = this.$('#info'), html = this.infoText(s, mine);
     if (info.innerHTML !== html) info.innerHTML = html;
-    info.classList.toggle('show', !!html && (!mine || !!s.legal?.draw || !!s.floor));
+    info.classList.toggle('show', !!html && (!mine || !!s.legal?.draw || !!s.floor || !!s.bj));
   }
 }

@@ -1,6 +1,7 @@
 // Builds the per-member RoomView: hides other players' cards unless the member is spectating.
 import { viewFor, legal } from '../shared/engine.js';
 import { floorView, floorLegal } from '../shared/floor.js';
+import { bjView, bjLegal } from '../shared/blackjack.js';
 import { levelAt } from '../shared/rules.js';
 import type { RoomView } from '../shared/protocol.js';
 import type { Room, Member } from './room.js';
@@ -28,6 +29,8 @@ export function roomView(r: Room, m: Member): RoomView {
     hand: h ? viewFor(h, m.seat, spec) : null,
     floor: f ? floorView(f, m.seat, spec) : null,
     flegal: f && m.seat >= 0 && f.seats[m.seat]?.id === m.id ? floorLegal(f, m.seat) : null,
+    bj: r.bj ? bjView(r.bj) : null,
+    bjlegal: r.bj && m.seat >= 0 && r.bj.seats[m.seat]?.id === m.id ? bjLegal(r.bj, m.seat) : null,
     winner: r.winner,
     handNo: r.handNo,
     legal: h && m.seat >= 0 && h.seats[m.seat]?.id === m.id ? legal(h, m.seat) : null,

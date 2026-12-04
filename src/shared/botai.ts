@@ -1,5 +1,7 @@
 // Simple bot policies shared by server-side bots and the test scripts.
 import { floorScore, floorLegal, CHIP, type Floor, type FAction } from './floor.js';
+import { bjLegal, total, type BJ, type BJAction } from './blackjack.js';
+import { rankOf } from './cards.js';
 import { legal, type Hand, type Action } from './engine.js';
 
 const r10 = (n: number) => Math.floor(n / CHIP) * CHIP;
@@ -32,4 +34,17 @@ export function botPoker(h: Hand, seat: number): Action | null {
   if (L.check) return { type: 'check' };
   if (r < 0.15) return { type: 'fold' };
   return { type: 'call' };
+}
+
+/** Blackjack: a rough basic strategy. */
+export function botBJ(b: BJ, seat: number): BJAction | null {
+  const L = bjLegal(b, seat), me = b.seats[seat];
+  if (!L || !me) return null;
+  if (L.phase === 'bet') return { type: 'bet', amount: Math.max(L.min, Math.min(L.max, r10(me.stack * (0.03 + Math.random() * 0.1)))) };
+  const up = rankOf(b.dealer[0]) === 14 ? 11 : Math.min(10, rankOf(b.dealer[0]));
+  const cards = me.hands[b.active].cards, t = total(cards);
+  if (L.split && [14, 8].includes(rankOf(cards[0]))) return { type: 'split' };
+  if (L.double && !t.soft && (t.n === 11 || (t.n === 10 && up < 10))) return { type: 'double' };
+  const standAt = t.soft ? 18 : up >= 7 ? 17 : t.n >= 12 && up >= 4 && up <= 6 ? 12 : 13;
+  return { type: t.n >= standAt ? 'stand' : 'hit' };
 }

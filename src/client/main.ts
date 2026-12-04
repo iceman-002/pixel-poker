@@ -6,6 +6,7 @@ import { Animator } from './anim';
 import { drawScene } from './render';
 import { carpetTile, applyCarpetCss } from './table';
 import { floorAsHand } from './flooranim';
+import { bjAsHand } from './bjanim';
 import { Controls } from './controls';
 import { Lobby, renderHome, showRooms } from './lobby';
 import { settings, saveSettings, profile, saveProfile } from './settings';
@@ -113,7 +114,7 @@ function openSettings() {
   m.onclick = (e) => { if (e.target === m || (e.target as HTMLElement).id === 'mclose') { sfx('click'); m.classList.remove('open'); } };
 }
 
-const VNAME: Record<string, string> = { holdem: "HOLD'EM", omaha: 'OMAHA', draw: '5-DRAW', short: 'SHORT DECK' };
+const VNAME: Record<string, string> = { blackjack: 'BLACKJACK', holdem: "HOLD'EM", omaha: 'OMAHA', draw: '5-DRAW', short: 'SHORT DECK' };
 let hudS: RoomView | null = null, hudAt = 0;
 function hud(s: RoomView) { hudS = s; hudAt = performance.now(); renderHud(); }
 function renderHud() {
@@ -129,6 +130,10 @@ function renderHud() {
   }
   if (s.rules.variant === 'floor') {
     $('#tlevel').innerHTML = `FLOOR DEAL #${s.handNo}<br>${s.rules.goal ? 'FIRST TO ' + s.rules.goal.toLocaleString() : 'LAST ONE STANDING'}`;
+    return;
+  }
+  if (s.rules.variant === 'blackjack') {
+    $('#tlevel').innerHTML = `BLACKJACK #${s.handNo}<br>MIN BET ${s.rules.bb.toLocaleString()}${s.rules.goal ? ' · GOAL ' + s.rules.goal.toLocaleString() : ''}`;
     return;
   }
   const wild = s.rules.wild === 'none' ? '' : s.rules.wild === 'jokers' ? ' JOKERS' : ' 2S WILD';
@@ -149,6 +154,7 @@ function onMsg(m: S2C) {
   switch (m.t) {
     case 'state':
       if (m.s.floor) m.s.hand = floorAsHand(m.s);
+      if (m.s.bj) m.s.hand = bjAsHand(m.s);
       anim.push(m.s, m.ev);
       if (m.s.phase === 'lobby') show('lobby', () => lobby.update(m.s));
       else show('table');

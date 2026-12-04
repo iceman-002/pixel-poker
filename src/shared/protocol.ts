@@ -1,5 +1,6 @@
 import type { Action, Ev, Legal, viewFor } from './engine.js';
 import type { FAction, FEv, FLegal, floorView } from './floor.js';
+import type { BJAction, BJEv, BJLegal, bjView } from './blackjack.js';
 import type { Rules, Level } from './rules.js';
 
 export const MAX_SEATS = 8;
@@ -19,7 +20,7 @@ export type C2S =
   | { t: 'stand' }
   | { t: 'ready'; ready: boolean }
   | { t: 'start' }
-  | { t: 'act'; action: Action | FAction }
+  | { t: 'act'; action: Action | FAction | BJAction }
   | { t: 'rebuy' }
   | { t: 'give'; seat: number; amount: number }
   | { t: 'addbot' }
@@ -30,6 +31,8 @@ export type C2S =
 
 export type HandView = ReturnType<typeof viewFor>;
 export type FloorView = ReturnType<typeof floorView>;
+
+export type BJView = ReturnType<typeof bjView>;
 
 export interface SeatView {
   id: string; name: string; avatar: number; back: number; stack: number;
@@ -53,6 +56,8 @@ export interface RoomView {
   hand: HandView | null;
   floor: FloorView | null;
   flegal: FLegal | null;
+  bj: BJView | null;
+  bjlegal: BJLegal | null;
   winner: string; // name of the last game's winner (shown in the lobby)
   handNo: number;
   legal: Legal | null;
@@ -69,7 +74,7 @@ export interface RoomView {
 /** Server -> client. `ev` holds hand events since the previous state, for animation. */
 export type S2C =
   | { t: 'joined'; room: string; token: string; id: string }
-  | { t: 'state'; s: RoomView; ev: (Ev | FEv)[] }
+  | { t: 'state'; s: RoomView; ev: (Ev | FEv | BJEv)[] }
   | { t: 'gift'; from: number; to: number; amount: number; name: string; toName: string }
   | { t: 'rooms'; rooms: RoomSummary[] }
   | { t: 'error'; msg: string }

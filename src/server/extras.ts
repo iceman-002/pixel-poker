@@ -1,8 +1,9 @@
 // Room add-ons kept out of room.ts: chip gifts, round recaps, bot names.
 import type { Room, Member } from './room.js';
-import { applyFloor, autoFloor, type FEv } from '../shared/floor.js';
-import { applyAction, autoAction } from '../shared/engine.js';
-import { botFloor, botPoker } from '../shared/botai.js';
+import { applyFloor, autoFloor, type FAction, type FEv } from '../shared/floor.js';
+import { applyAction, autoAction, type Action } from '../shared/engine.js';
+import { botFloor, botPoker, botBJ } from '../shared/botai.js';
+import { applyBJ, autoBJ, total, type BJAction } from '../shared/blackjack.js';
 import { AVATARS, CARD_BACKS } from '../shared/protocol.js';
 
 export const BOT_NAMES = ['Ace', 'Bluff', 'Chip', 'Dice', 'Echo', 'Fizz', 'Gus', 'Hex', 'Ivy', 'Jinx'];
@@ -27,14 +28,25 @@ export function kickBot(r: Room, m: Member, id: unknown): string | void {
   r.remove(b);
 }
 
+/** Apply a move to whichever game is running (throws if illegal). */
+export function applyMove(r: Room, seat: number, action: unknown) {
+  if (r.floor) r.floor = applyFloor(r.floor, seat, action as FAction);
+  else if (r.bj) r.bj = applyBJ(r.bj, seat, action as BJAction);
+  else r.hand = applyAction(r.hand!, seat, action as Action);
+}
+
+/** The timeout default for whichever game is running. */
+export const defaultMove = (r: Room, seat: number) =>
+  applyMove(r, seat, r.floor ? autoFloor(r.floor, seat) : r.bj ? autoBJ(r.bj) : autoAction(r.hand!, seat));
+
 /** Let the bot in `seat` make its move (falls back to the timeout default if its pick is rejected). */
 export function botAct(r: Room, seat: number) {
   try {
-    if (r.floor) r.floor = applyFloor(r.floor, seat, botFloor(r.floor, seat) ?? autoFloor(r.floor, seat));
-    else if (r.hand) r.hand = applyAction(r.hand, seat, botPoker(r.hand, seat) ?? autoAction(r.hand, seat));
+    const pick = r.floor ? botFloor(r.floor, seat) : r.bj ? botBJ(r.bj, seat) : botPoker(r.hand!, seat);
+    if (!pick) return defaultMove(r, seat);
+    applyMove(r, seat, pick);
   } catch {
-    if (r.floor) r.floor = applyFloor(r.floor, seat, autoFloor(r.floor, seat));
-    else if (r.hand) r.hand = applyAction(r.hand, seat, autoAction(r.hand, seat));
+    defaultMove(r, seat);
   }
 }
 
@@ -46,6 +58,7 @@ const k = (n: number) => {
 /** True while this seat still has decisions to make in the live round (so it must keep at least 1 chip). */
 function stillActing(r: Room, seat: number): boolean {
   if (r.floor && !r.floor.done) { const p = r.floor.seats[seat]; return !!p && r.floor.phase === 'stake' && p.status === 'wait'; }
+  if (r.bj) return false;
   if (r.hand && !r.hand.done) { const p = r.hand.seats[seat]; return !!p && !p.folded && !p.allIn; }
   return false;
 }
@@ -57,7 +70,7 @@ export function giveChips(r: Room, m: Member, seat: number, amount: unknown): st
   const toId = r.seats[Math.floor(Number(seat))] ?? null;
   const to = toId ? r.members.get(toId) : undefined;
   if (!to || to === m) return 'Pick another player';
-  const g = r.floor ?? r.hand;
+  const g = r.game();
   const live = g && !g.done ? g : null;
   const slot = (x: Member) => (live && live.seats[x.seat]?.id === x.id ? live.seats[x.seat]! : null);
   const from = slot(m), dest = slot(to);
@@ -93,6 +106,12 @@ export function recap(r: Room): string {
     }).filter((x): x is { i: number; v: number } => !!x && x.v !== 0).sort((a, b) => b.v - a.v);
     if (net.length) parts.push(net.map((x) => `${nm(x.i)} ${x.v > 0 ? '+' : ''}${k(x.v)}`).join(', '));
     return head + parts.join(' · ');
+  }
+  if (r.bj) {
+    const b = r.bj, played = b.seats.filter((p) => !!p && p.hands.length > 0);
+    if (!played.length) return head + 'NO BETS';
+    const d = total(b.dealer).n;
+    return head + `DEALER ${d > 21 ? 'BUST' : d} · ` + played.map((p) => `${p!.name.toUpperCase()} ${p!.net > 0 ? '+' : ''}${k(p!.net)}`).join(', ');
   }
   const h = r.hand;
   if (!h) return head;

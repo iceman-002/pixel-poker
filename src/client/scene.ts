@@ -2,6 +2,7 @@
 import type { RoomView } from '../shared/protocol.js';
 
 
+import { BJ_SLOTS, bjBetPos, bjSync, newBJTable } from './bjview';
 import { buildTable } from './table';
 import { settings } from './settings';
 import { Tweens, Particles, Ticker, E } from './fx';
@@ -42,10 +43,12 @@ export class Scene {
   selected = new Set<number>();
   onSelect = () => {};
   bg = buildTable(W, H, settings.carpet, settings.felt);
-  rebuildTable() { this.bg = buildTable(W, H, settings.carpet, settings.felt); }
+  rebuildTable() { this.bg = buildTable(W, H, settings.carpet, settings.felt, !this.isBJ); }
   boss = -1;
   crown = { y: 0, a: 0 };
   house = { a: 0 };
+  isBJ = false;
+  bj = newBJTable();
   watch = -1; // spectators: the seat shown at the bottom with its cards large
 
   /** The seat drawn at the bottom of the table: yourself, or the player you are watching while out. */
@@ -61,12 +64,13 @@ export class Scene {
   }
 
   slot(seat: number) { return this.me >= 0 ? (seat - this.me + 8) % 8 : seat; }
-  seatPos(seat: number): P { return SLOTS[this.slot(seat)]; }
+  seatPos(seat: number): P { return (this.isBJ ? BJ_SLOTS : SLOTS)[this.slot(seat)]; }
   dir(seat: number): P {
     const p = this.seatPos(seat), dx = CENTER.x - p.x, dy = CENTER.y - p.y, l = Math.hypot(dx, dy) || 1;
     return { x: dx / l, y: dy / l };
   }
   betPos(seat: number): P {
+    if (this.isBJ) return bjBetPos(this, seat);
     if (this.slot(seat) === 0) return { x: 97, y: 266 };
     const p = this.seatPos(seat);
     return { x: p.x + (CENTER.x - p.x) * 0.42, y: p.y + (CENTER.y - p.y) * 0.42 };
@@ -97,6 +101,7 @@ export class Scene {
     this.boards = [[]];
     this.loose = [];
     this.selected.clear();
+    this.bj = newBJTable();
     for (const f of this.fx) { f.folded = false; f.flame = false; f.bet.set(0, true); }
   }
   setGlow(seat: number, run: number, cards: number[]) {
@@ -109,6 +114,8 @@ export class Scene {
     this.s = s;
     this.recvAt = at;
     this.me = this.bottom(s);
+    const bjTable = s.rules.variant === 'blackjack';
+    if (bjTable !== this.isBJ) { this.isBJ = bjTable; this.rebuildTable(); }
     const h = s.hand;
     s.seats.forEach((sv, i) => {
       const f = this.fx[i], hp = h?.seats[i];
@@ -120,6 +127,14 @@ export class Scene {
     const fb = s.floor && s.floor.phase !== 'stake' ? s.floor.boss : -1;
     if (fb !== this.boss) { this.boss = fb; this.crown.a = fb >= 0 ? 1 : 0; this.crown.y = 0; }
     if (!h) { this.resetHand(); this.pot.set(0, true); return; }
+    if (s.bj) {
+      this.hole = this.hole.map(() => []);
+      this.boards = [[]];
+      this.pot.set(0, true);
+      if (fast) { this.tw.flush(); this.flyers = []; this.loose = []; this.dim.v = 0; }
+      bjSync(this, s);
+      return;
+    }
     const sum = (k: 'total' | 'bet') => h.seats.reduce((a, p) => a + (p?.[k] ?? 0), 0);
     this.pot.set(h.done ? 0 : sum('total') - sum('bet'), fast);
     h.seats.forEach((hp, i) => {
@@ -190,7 +205,8 @@ export class Scene {
 /** Where a seat's chip towers stand (beside the avatar, above it for side seats). */
 export function towerPos(sc: Scene, seat: number, w: number): P {
   const p = sc.seatPos(seat), d = sc.dir(seat);
-  if (sc.slot(seat) === 0) return { x: 174, y: 362 };
+  if (sc.slot(seat) === 0) return { x: 174, y: 372 };
+  if (sc.isBJ) return sc.slot(seat) === 7 ? { x: p.x - 12 - w, y: p.y + 8 } : { x: p.x - w / 2 + 1, y: p.y - 11 };
   if (Math.abs(d.x) > 0.9) return { x: p.x - w / 2 + 1, y: p.y - 11 };
   return p.x <= 97 ? { x: p.x + 10, y: p.y + 4 } : { x: p.x - 10 - w, y: p.y + 4 };
 }

@@ -1,8 +1,9 @@
-import { startHand, applyAction, autoAction, type Hand, type Action, type Ev } from '../shared/engine.js';
-import { startFloor, applyFloor, autoFloor, type Floor, type FAction, type FEv } from '../shared/floor.js';
+import { startHand, type Hand, type Ev } from '../shared/engine.js';
+import { startFloor, type Floor, type FEv } from '../shared/floor.js';
 import { DEFAULT_RULES, sanitizeRules, levelAt, type Rules } from '../shared/rules.js';
 import { MAX_SEATS, MAX_NAME, AVATAR_MAX, CARD_BACKS, type C2S, type RoomView, type S2C } from '../shared/protocol.js';
-import { giveChips, recap, addBot, kickBot, botAct } from './extras.js';
+import { giveChips, recap, addBot, kickBot, botAct, applyMove, defaultMove } from './extras.js';
+import { startBJ, type BJ, type BJEv } from '../shared/blackjack.js';
 import { roomView } from './view.js';
 
 /** Minimal socket shape shared by Node's `ws` and the Workers WebSocket. */
@@ -30,6 +31,7 @@ export class Room {
   host = '';
   hand: Hand | null = null;
   floor: Floor | null = null;
+  bj: BJ | null = null;
   winner = '';
   handNo = 0;
   dealer = -1;
@@ -44,7 +46,7 @@ export class Room {
 
   constructor(public code: string, private opts: RoomOpts) {}
 
-  game(): Game | null { return this.floor ?? this.hand; }
+  game(): Game | null { return this.floor ?? this.bj ?? this.hand; }
 
   addMember(name: unknown, avatar: unknown, back: unknown): Member {
     const m: Member = {
@@ -73,6 +75,7 @@ export class Room {
   inLiveHand = (m: Member) => {
     if (m.seat < 0) return false;
     if (this.floor) { const p = this.floor.seats[m.seat]; return !this.floor.done && !!p && p.id === m.id && p.status !== 'skip' && p.status !== 'beaten'; }
+    if (this.bj) { const p = this.bj.seats[m.seat]; return !this.bj.done && !!p && p.id === m.id && !p.out; }
     const p = this.hand && !this.hand.done ? this.hand.seats[m.seat] : null;
     return !!p && p.id === m.id && !p.folded;
   };
@@ -84,7 +87,7 @@ export class Room {
   }
   nextLevel(): RoomView['nextLevel'] {
     const r = this.rules, L = this.levelIdx();
-    if (this.phase !== 'playing' || r.blindMode === 'static' || r.variant === 'floor') return null;
+    if (this.phase !== 'playing' || r.blindMode === 'static' || r.variant === 'floor' || r.variant === 'blackjack') return null;
     if (r.blindMode === 'hands') return { in: (L + 1) * r.blindEvery - this.handNo, unit: 'hands' };
     return { in: Math.max(0, this.startedAt + (L + 1) * r.blindEvery * 60000 - Date.now()), unit: 'ms' };
   }
@@ -124,8 +127,9 @@ export class Room {
         if (m.id !== this.host) return 'Only the host can start';
         if (playing) return 'Already playing';
         const seated = this.seated();
-        if (seated.length < 2) return 'Need at least 2 seated players';
-        if (this.winner || seated.filter((s) => s.stack > 0).length < 2) for (const s of seated) { s.stack = this.rules.stack; s.rebuys = 0; s.skips = 0; }
+        const min = this.minPlayers();
+        if (seated.length < min) return 'Need at least 2 seated players';
+        if (this.winner || seated.filter((s) => s.stack > 0).length < min) for (const s of seated) { s.stack = this.rules.stack; s.rebuys = 0; s.skips = 0; }
         this.winner = '';
         this.phase = 'playing';
         this.startedAt = Date.now();
@@ -137,10 +141,7 @@ export class Room {
         const g = this.game();
         if (!g || g.done || m.seat < 0) return 'No hand in progress';
         if (g.seats[m.seat]?.id !== m.id) return 'Not in this hand';
-        try {
-          if (this.floor) this.floor = applyFloor(this.floor, m.seat, msg.action as FAction);
-          else this.hand = applyAction(this.hand!, m.seat, msg.action as Action);
-        } catch (e) { return (e as Error).message; }
+        try { applyMove(this, m.seat, msg.action); } catch (e) { return (e as Error).message; }
         this.afterAction();
         return;
       }
@@ -159,6 +160,9 @@ export class Room {
     }
     this.broadcast();
   }
+
+  /** Blackjack is against the house, so one player is enough. */
+  private minPlayers() { return this.rules.variant === 'blackjack' ? 1 : 2; }
 
   private seated(): Member[] {
     return this.seats.map((id) => (id ? this.members.get(id) : undefined)).filter((x): x is Member => !!x);
@@ -181,7 +185,7 @@ export class Room {
 
   private gameOver(winner: string) {
     this.phase = 'lobby';
-    this.hand = this.floor = null;
+    this.hand = this.floor = this.bj = null;
     this.deadline = 0;
     this.winner = winner;
     for (const m of this.members.values()) m.ready = false;
@@ -200,14 +204,18 @@ export class Room {
     const alive = live.filter((x): x is Member => !!x);
     const goal = this.rules.goal > 0 ? alive.find((x) => x.stack >= this.rules.goal) : undefined;
     if (goal) return this.gameOver(goal.name);
-    if (alive.length < 2) return this.gameOver(alive.length === 1 && !this.rules.rebuys ? alive[0].name : '');
+    if (alive.length < this.minPlayers()) return this.gameOver(alive.length === 1 && !this.rules.rebuys ? alive[0].name : '');
     this.handNo++;
     for (let i = 1; i <= MAX_SEATS; i++) {
       const s = (this.dealer + i + MAX_SEATS) % MAX_SEATS;
       if (live[s]) { this.dealer = s; break; }
     }
     const r = this.rules, seed = randomInt(2 ** 47);
-    if (r.variant === 'floor') {
+    this.bj = null;
+    if (r.variant === 'blackjack') {
+      this.hand = this.floor = null;
+      this.bj = startBJ(r, live.map((m) => m && { id: m.id, name: m.name, stack: m.stack }), this.dealer, { seed });
+    } else if (r.variant === 'floor') {
       this.hand = null;
       this.floor = startFloor(r, live.map((m) => m && { id: m.id, name: m.name, stack: m.stack, skips: m.skips }), this.dealer, { seed });
     } else {
@@ -252,8 +260,7 @@ export class Room {
     if (!ms) return;
     this.actTimer = setTimeout(() => {
       if (this.game() !== g) return;
-      if (this.floor) this.floor = applyFloor(this.floor, seat, autoFloor(this.floor, seat));
-      else this.hand = applyAction(this.hand!, seat, autoAction(this.hand!, seat));
+      defaultMove(this, seat);
       this.afterAction();
     }, ms);
   }
@@ -264,7 +271,7 @@ export class Room {
     const g = this.game();
     const ev = g ? g.events.slice(this.evSent) : [];
     if (g) this.evSent = g.events.length;
-    for (const m of this.members.values()) send(m.ws, { t: 'state', s: this.view(m), ev: ev as (Ev | FEv)[] });
+    for (const m of this.members.values()) send(m.ws, { t: 'state', s: this.view(m), ev: ev as (Ev | FEv | BJEv)[] });
   }
 
   sendAll(msg: S2C) { for (const x of this.members.values()) send(x.ws, msg); }
